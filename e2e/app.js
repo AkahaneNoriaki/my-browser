@@ -25,6 +25,7 @@ const SAMPLE = {
 }[process.platform];
 
 let app;
+let running; // アプリのプロセス
 let ui;
 const problems = [];
 
@@ -42,6 +43,7 @@ async function open() {
     executablePath: packaged ?? require('electron'),
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), `--user-data-dir=${path.join(folder, 'data')}`, ...(packaged ? [] : [root])],
   });
+  running = app.process();
   ui = await until(() => app.windows().find((page) => page.url().endsWith('index.html')), '画面が開く');
   ui.on('pageerror', (error) => problems.push(String(error)));
   await ui.locator('#widgets button').first().waitFor();
@@ -53,7 +55,7 @@ async function open() {
 }
 
 async function close() {
-  const exited = new Promise((resolve) => app.process().once('exit', resolve));
+  const exited = new Promise((resolve) => running.once('exit', resolve));
   app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()).catch(() => {});
   await exited; // 窓を閉じたら、アプリも終わる
 }
@@ -226,7 +228,7 @@ const steps = {
     await shot('failed').catch(() => {});
     process.exitCode = 1;
   } finally {
-    app?.process().kill();
+    running?.kill();
     if (SAMPLE) spawnSync(...SAMPLE.stop, { stdio: 'ignore' });
     process.exit(); // 失敗したときに、残ったつながりで待ち続けないようにする
   }

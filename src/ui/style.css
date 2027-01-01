@@ -90,7 +90,7 @@ input, select, button { font: inherit; color: inherit; background: var(--panel);
 .weather .quiet { border-color: transparent; padding: 2px 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weather .quiet:hover { background: var(--bg); }
 .weather-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; align-content: start; }
-.weather-days { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.weather-days { flex: 1 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .weather-day { display: flex; flex-direction: column; gap: 2px; }
 .weather-day strong { font-size: 18px; }
 .weather-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
