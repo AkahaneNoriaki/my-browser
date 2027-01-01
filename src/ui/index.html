@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:">
+  <title>マイブラウザ</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <form id="toolbar">
+    <input id="add-input" type="text" placeholder="追加するサイトのURL、または検索する言葉" aria-label="追加するサイト" autocomplete="off" spellcheck="false">
+    <button type="submit">追加</button>
+    <span id="message" role="status"></span>
+    <div id="tidy" role="group" aria-labelledby="tidy-label">
+      <span id="tidy-label">並べ直す</span>
+      <button type="button" value="1">1列</button>
+      <button type="button" value="2">2列</button>
+      <button type="button" value="3">3列</button>
+      <button type="button" value="4">4列</button>
+      <button type="button" id="undo" title="ひとつ前の配置に戻す" disabled>配置を戻す</button>
+    </div>
+  </form>
+  <div id="apps" role="group" aria-label="アプリ">
+    <button id="add-app" type="button">＋ アプリを登録</button>
+    <span id="widgets" role="group" aria-label="部品を追加"></span>
+  </div>
+  <main id="board"></main>
+  <p id="empty" hidden>上の欄にサイトのURLを入れて「追加」を押すと、ここに並びます。<br>並べたサイトと配置は、次に開いたときもそのままです。</p>
+  <template id="app">
+    <span class="app">
+      <button type="button" class="open"><img alt="" width="18" height="18"><span class="name"></span></button>
+      <button type="button" class="mirror">ブラウザ内に表示</button>
+      <button type="button" class="remove">✕</button>
+    </span>
+  </template>
+  <template id="tile">
+    <section class="tile">
+      <header>
+        <button class="grip" title="つかんで動かす(矢印キーで移動、Shiftと矢印キーで大きさ)" aria-label="この枠を動かす">⠿</button>
+        <button data-action="back" title="前のページに戻る" aria-label="前のページに戻る">←</button>
+        <button data-action="reload" title="再読み込み" aria-label="再読み込み">↻</button>
+        <button data-action="home" title="登録したページに戻る" aria-label="登録したページに戻る">⌂</button>
+        <form class="address"><input type="text" aria-label="この枠のURL" title="書き換えてEnterを押すと、この枠のサイトが入れ替わります" autocomplete="off" spellcheck="false"></form>
+        <button data-action="remove" title="この枠を外す" aria-label="この枠を外す">✕</button>
+      </header>
+      <div class="body"><p class="error"></p></div>
+    </section>
+  </template>
+  <template id="window-tile">
+    <section class="tile window">
+      <header>
+        <button class="grip" title="つかんで動かす(矢印キーで移動、Shiftと矢印キーで大きさ)" aria-label="この枠を動かす">⠿</button>
+        <span class="title"></span>
+        <button class="when-live" data-action="show"></button>
+        <button class="when-live quiet" data-action="pick">表示する窓を変える</button>
+        <span class="space"></span>
+        <button data-action="remove" title="この枠を外す" aria-label="この枠を外す">✕</button>
+      </header>
+      <div class="body">
+        <div class="guide">
+          <p class="error"></p>
+          <button class="primary" data-action="pick">表示する窓を選ぶ</button>
+          <button class="quiet" data-action="show"></button>
+        </div>
+        <div class="choices" hidden></div>
+        <video muted playsinline hidden></video>
+        <span class="hint"></span>
+      </div>
+    </section>
+  </template>
+  <template id="widget-tile">
+    <section class="tile widget">
+      <header>
+        <button class="grip" title="つかんで動かす(矢印キーで移動、Shiftと矢印キーで大きさ)" aria-label="この枠を動かす">⠿</button>
+        <span class="title"></span>
+        <span class="space"></span>
+        <button class="remove" title="この部品を外す" aria-label="この部品を外す">✕</button>
+      </header>
+      <div class="body"></div>
+    </section>
+  </template>
+  <script src="arrange.js"></script>
+  <script src="widgets.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

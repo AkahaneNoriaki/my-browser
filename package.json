@@ -1,0 +1,37 @@
+{
+  "name": "my-browser",
+  "version": "0.1.0",
+  "description": "好きなサイトを一画面に並べる、自分専用ブラウザ",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "app:mac": "rm -rf dist/mac-arm64 'dist/マイブラウザ.app' && electron-builder --mac dir --arm64 && mv dist/mac-arm64/MyBrowser.app 'dist/マイブラウザ.app'",
+    "app:win": "electron-builder --win zip --x64",
+    "app:linux": "electron-builder --linux AppImage --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "build": {
+    "appId": "local.my-browser",
+    "productName": "MyBrowser",
+    "files": [
+      "src/**/*"
+    ],
+    "mac": {
+      "identity": "-",
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "CFBundleDisplayName": "マイブラウザ"
+      }
+    },
+    "publish": null,
+    "linux": {
+      "category": "Utility"
+    }
+  }
+}

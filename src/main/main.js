@@ -1,0 +1,206 @@
+'use strict';
+
+const path = require('node:path');
+const { app, BrowserWindow, Menu, ipcMain, net, session, shell } = require('electron');
+const { Store } = require('./store');
+const { toUrl } = require('./url');
+const { pickApp, launchApp, appIcon } = require('./apps');
+const { allowWindowCapture } = require('./capture');
+const { Weather } = require('./weather');
+const { WebTile, PARTITION } = require('./web-tile');
+
+const BAD_URL = 'このURLは開けません。http か https のURLを入れてください。';
+
+// カメラ、位置情報、通知などは許可しない。必要になったら確認画面とあわせて足す。
+const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write']);
+
+let window = null;
+let store = null;
+let finishPick = null; // 窓を選んでいる間だけ入る。選ばれた窓のidを渡すと終わる
+const weather = new Weather(async (url) => {
+  const response = await net.fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit' });
+  if (!response.ok) throw new Error(`気象庁の応答: ${response.status}`);
+  return response.json();
+});
+const views = new Map(); // 枠のid → WebTile
+
+function send(channel, ...args) {
+  if (window && !window.isDestroyed()) window.webContents.send(channel, ...args);
+}
+
+function openTile(tile) {
+  if (tile.type !== 'web') return; // 窓を映す枠は画面側だけで表示する
+  views.set(tile.id, new WebTile(window, tile.url, (info) => send('tile-info', tile.id, info)));
+}
+
+function pickWindow(windows) {
+  finishPick?.(null);
+  return new Promise((resolve) => {
+    finishPick = resolve;
+    send('pick-window', windows);
+  });
+}
+
+async function launch({ name, path: file }) {
+  try {
+    await launchApp(file);
+  } catch {
+    return `${name} を開けませんでした。移動や削除をした場合は、✕ で外して登録し直してください。`;
+  }
+}
+
+// 画面から呼べる操作。うまくいかなかったときは、画面に出す説明を返す。
+const actions = {
+  add(input) {
+    const url = toUrl(input);
+    if (!url) return BAD_URL;
+    openTile(store.add(url));
+  },
+  setUrl(id, input) {
+    const url = toUrl(input);
+    if (!url) return BAD_URL;
+    store.setUrl(id, url);
+    views.get(id)?.load(url);
+  },
+  home(id) {
+    const tile = store.tile(id);
+    if (tile) views.get(id)?.load(tile.url);
+  },
+  back: (id) => views.get(id)?.back(),
+  reload: (id) => views.get(id)?.reload(),
+  place: (id, { x, y, w, h }, jump) => store.place(id, { x, y, w, h }, jump === true),
+  tidy: (columns) => store.tidy(columns),
+  undo: () => store.undo(),
+  remove(id) {
+    views.get(id)?.destroy();
+    views.delete(id);
+    store.remove(id);
+  },
+  async addApp() {
+    const picked = await pickApp(window);
+    if (picked) store.addApp(picked);
+  },
+  addWidget: (widget) => store.addWidget(String(widget)),
+  // 画面からは登録済みの id だけを受け取り、場所の指定は受け付けない。
+  openApp(id) {
+    const entry = store.app(id);
+    return entry && launch(entry);
+  },
+  addWindow(id) {
+    const entry = store.app(id);
+    if (entry) store.addWindow(entry);
+  },
+  showWindow(id) {
+    const tile = store.tile(id);
+    return tile?.app && launch(tile.app);
+  },
+  windowPicked(sourceId) {
+    finishPick?.(sourceId);
+    finishPick = null;
+  },
+  removeApp: (id) => store.removeApp(id),
+};
+
+async function snapshot() {
+  const apps = await Promise.all(store.state.apps.map(async ({ id, name, path: file }) => ({ id, name, icon: await appIcon(file) })));
+  return {
+    apps,
+    board: store.board,
+    canUndo: store.canUndo,
+    info: Object.fromEntries([...views].map(([id, view]) => [id, view.info()])),
+  };
+}
+
+function fromUi(event) {
+  return window && event.senderFrame === window.webContents.mainFrame;
+}
+
+function registerIpc() {
+  ipcMain.handle('snapshot', (event) => (fromUi(event) ? snapshot() : null));
+  ipcMain.handle('action', async (event, name, ...args) => {
+    if (!fromUi(event) || !Object.hasOwn(actions, name)) return null;
+    const error = await actions[name](...args);
+    return { error: typeof error === 'string' ? error : '', ...await snapshot() };
+  });
+  // 1文字ごとに呼ばれるので、画面全体の状態は返さない。
+  ipcMain.handle('save-widget', (event, id, data) => {
+    if (fromUi(event)) store.setWidgetData(id, { ...data });
+  });
+  ipcMain.handle('weather', (event, name, value) => {
+    if (!fromUi(event)) return null;
+    if (name === 'offices') return weather.offices();
+    if (name === 'places') return weather.places(value);
+    if (name === 'read') return weather.read(value);
+    if (name === 'source') return shell.openExternal('https://www.jma.go.jp/bosai/forecast/');
+    return null;
+  });
+  ipcMain.on('layout', (event, layout) => {
+    if (!fromUi(event)) return;
+    for (const [id, view] of views) view.place(layout[id]);
+  });
+}
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 640,
+    minHeight: 400,
+    title: 'マイブラウザ',
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.on('closed', () => {
+    for (const view of views.values()) view.view.webContents?.close();
+    views.clear();
+    window = null;
+    // 窓を閉じたら終了する。本体だけ残ると、更新したときに新旧の部品が混ざる。
+    app.quit();
+  });
+  for (const tile of store.board.tiles) openTile(tile);
+  window.loadFile(path.join(__dirname, '../ui/index.html'));
+}
+
+function setMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{
+      label: 'マイブラウザ',
+      submenu: [
+        { role: 'hide', label: 'マイブラウザを隠す' },
+        { role: 'hideOthers', label: 'ほかを隠す' },
+        { role: 'unhide', label: 'すべてを表示' },
+        { type: 'separator' },
+        { role: 'quit', label: 'マイブラウザを終了' },
+      ],
+    }] : []),
+    { role: 'editMenu', label: '編集' },
+    { label: '表示', submenu: [{ role: 'togglefullscreen', label: '全画面表示' }] },
+    { role: 'windowMenu', label: 'ウインドウ' },
+  ]));
+}
+
+// 保存先を固定し、npm start で開いてもアプリとして開いても、同じサイトと配置が出るようにする。
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'my-browser'));
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit(); // 二重起動で設定を上書きし合わないようにする
+} else {
+  app.on('second-instance', () => {
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+  app.whenReady().then(() => {
+    store = new Store(path.join(app.getPath('userData'), 'layout.json'));
+    const web = session.fromPartition(PARTITION);
+    web.setPermissionRequestHandler((_contents, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
+    web.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
+    allowWindowCapture(session.defaultSession, () => window, pickWindow);
+    registerIpc();
+    setMenu();
+    createWindow();
+  });
+}
