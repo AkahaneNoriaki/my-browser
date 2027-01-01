@@ -69,10 +69,11 @@ async function shot(name) {
   if (isMac) return; // Macでは画面を撮る許可がいる
   const data = await app.evaluate(async ({ desktopCapturer }) => {
     const [screen] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1440, height: 940 } });
-    return screen.thumbnail.toPNG().toString('base64');
+    return [screen.thumbnail.toPNG().toString('base64'), screen.thumbnail.resize({ width: 1000 }).toJPEG(60).toString('base64')];
   });
   fs.mkdirSync(shots, { recursive: true });
-  fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+  fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(data[0], 'base64'));
+  for (let i = 0; i < data[1].length; i += 3000) console.log(`SHOT ${name} ${data[1].slice(i, i + 3000)}`);
 }
 
 const steps = {
