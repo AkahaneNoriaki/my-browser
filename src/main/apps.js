@@ -54,7 +54,6 @@ const icons = new Map(); // アプリの場所 → アイコン画像
 
 async function readIcon(file) {
   if (process.platform === 'darwin') return nativeImage.createFromBuffer(await readMacIcon(file));
-  if (process.platform === 'win32') return nativeImage.createThumbnailFromPath(file, { width: 64, height: 64 });
   return app.getFileIcon(file, { size: 'normal' });
 }
 

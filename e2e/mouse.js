@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 // command は move / down / up。座標は画面の左上から。
 const WINDOWS = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 Add-Type @'
 using System.Runtime.InteropServices;
 public static class Mouse {

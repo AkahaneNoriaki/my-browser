@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { _electron } = require('playwright-core');
 const { openMouse } = require('./mouse');
@@ -226,8 +226,8 @@ const steps = {
     await shot('failed').catch(() => {});
     process.exitCode = 1;
   } finally {
-    server.close();
-    if (SAMPLE) spawn(...SAMPLE.stop, { stdio: 'ignore' }).on('error', () => {});
     app?.process().kill();
+    if (SAMPLE) spawnSync(...SAMPLE.stop, { stdio: 'ignore' });
+    process.exit(); // 失敗したときに、残ったつながりで待ち続けないようにする
   }
 })();
