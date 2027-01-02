@@ -33,6 +33,12 @@ async function makeApp() {
   fs.rmSync(output, { recursive: true, force: true });
 }
 
+// フォルダへのリンク(Mac用のアプリの中にある)は、たどらずに1つと数える。
+function countFiles(folder) {
+  return fs.readdirSync(folder, { withFileTypes: true })
+    .reduce((sum, entry) => sum + (entry.isDirectory() ? countFiles(path.join(folder, entry.name)) : 1), 0);
+}
+
 // 展開すると、アプリとライセンスの入った MyBrowser フォルダが1つできる形にする。
 function makeZip() {
   const zip = path.join(dist, ZIP_NAMES[`${process.platform}-${process.arch}`]);
@@ -59,7 +65,7 @@ function makeZip() {
   execFileSync(make[0], make.slice(1), { cwd: path.dirname(folder), stdio: 'inherit' });
 
   // 一部のファイルが抜けたZIPを配らないように、数を比べる。
-  const expected = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()).length;
+  const expected = countFiles(folder);
   const actual = execFileSync(list[0], list.slice(1), { encoding: 'utf8' }).split(/\r?\n/).filter((name) => name && !name.endsWith('/')).length;
   if (actual !== expected) throw new Error(`ZIPの中身が足りません(${expected}個のはずが${actual}個)`);
   fs.rmSync(stage, { recursive: true, force: true });
