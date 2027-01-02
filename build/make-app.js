@@ -66,7 +66,8 @@ function makeZip() {
 
   // 一部のファイルが抜けたZIPを配らないように、数を比べる。
   const expected = countFiles(folder);
-  const actual = execFileSync(list[0], list.slice(1), { encoding: 'utf8' }).split(/\r?\n/).filter((name) => name && !name.endsWith('/')).length;
+  const actual = execFileSync(list[0], list.slice(1), { encoding: 'utf8' }).split(/\r?\n/)
+    .filter((name) => name && !name.endsWith('/') && !path.posix.basename(name).startsWith('._')).length; // 「._」は、Macが付ける補助の情報
   if (actual !== expected) throw new Error(`ZIPの中身が足りません(${expected}個のはずが${actual}個)`);
   fs.rmSync(stage, { recursive: true, force: true });
   console.log(`できました: ${zip}(${actual}個のファイル、${Math.round(fs.statSync(zip).size / 1e6)}MB)`);
