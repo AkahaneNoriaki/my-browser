@@ -41,6 +41,7 @@ async function until(read, what) {
 async function open() {
   app = await _electron.launch({
     executablePath: packaged ?? require('electron'),
+    colorScheme: null, // 省略すると、明るい表示に固定されてしまう
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), `--user-data-dir=${path.join(folder, 'data')}`, ...(packaged ? [] : [root])],
   });
   running = app.process();
@@ -172,6 +173,19 @@ const steps = {
     await until(async () => JSON.stringify(await rects()) === JSON.stringify(before), '配置を戻す');
   },
 
+  async ダークモードにすると対応したサイトも暗くなる() {
+    const site = await page('/a');
+    const isDark = (target) => target.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+    const before = await isDark(ui);
+    assert.equal(await isDark(site), before);
+    if (before) await ui.click('#theme');
+    await ui.click('#theme');
+    await until(async () => await isDark(ui) && await isDark(site), '暗くなる');
+    await until(async () => await ui.textContent('#theme') === '☀ 明るくする', 'ボタンの表示が変わる');
+    await sleep(500);
+    await shot('4-dark');
+  },
+
   async アプリを登録して開ける() {
     if (!SAMPLE) return;
     await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, SAMPLE.file);
@@ -200,7 +214,7 @@ const steps = {
       return new Set(new Uint32Array(context.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size;
     });
     assert(colors > 3, `映像の色が${colors}種類しかない`);
-    await shot('4-mirror');
+    await shot('5-mirror');
     await tile.locator('[data-action=remove]').click();
   },
 
@@ -213,6 +227,7 @@ const steps = {
     assert.equal(await ui.locator('.memo').inputValue(), '買い物\n牛乳');
     assert.match(await ui.locator('.weather').innerText(), /飯田|予報/);
     assert.equal(await ui.locator('.face').count(), 3);
+    assert.equal(await ui.textContent('#theme'), '☀ 明るくする');
     await page('/a');
     await page('/b');
     await close();
@@ -222,7 +237,7 @@ const steps = {
 (async () => {
   const server = http.createServer((request, response) => {
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(`<title>${request.url}</title><body style="height:3000px;background:#cde"><h1>${request.url}</h1><input>`);
+    response.end(`<title>${request.url}</title><style>:root { color-scheme: light dark }</style><body style="height:3000px;background:light-dark(#cde,#234)"><h1>${request.url}</h1><input>`);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {

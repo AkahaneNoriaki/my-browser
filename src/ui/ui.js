@@ -435,6 +435,14 @@ for (const [widget, { name }] of Object.entries(WIDGETS)) {
   button.addEventListener('click', () => run('addWidget', widget));
   $('#widgets').append(button);
 }
+const dark = window.matchMedia('(prefers-color-scheme: dark)');
+function showTheme() {
+  $('#theme').textContent = dark.matches ? '☀ 明るくする' : '☾ 暗くする';
+}
+dark.addEventListener('change', showTheme);
+showTheme();
+$('#theme').title = 'マイブラウザの中だけの明るさを変える(メニューの「表示」で、パソコンの設定に合わせることもできます)';
+$('#theme').addEventListener('click', () => run('setTheme', dark.matches ? 'light' : 'dark'));
 $('#add-app').addEventListener('click', () => run('addApp'));
 window.addEventListener('resize', sendLayout);
 window.browser.onPickWindow(showChoices);

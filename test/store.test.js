@@ -108,3 +108,12 @@ test('部品の中身が次回も残る', (t) => {
   const [tile] = new Store(file).board.tiles;
   assert.equal(tile.data.text, '買い物\n牛乳');
 });
+
+test('明るさの設定が次回も残り、知らない値は受け付けない', (t) => {
+  const file = tempFile(t);
+  const store = new Store(file);
+  assert.equal(store.theme, 'system');
+  store.setTheme('dark');
+  store.setTheme('pink');
+  assert.equal(new Store(file).theme, 'dark');
+});

@@ -12,7 +12,9 @@ const Arrange = require('../ui/arrange');
 //   tiles  … 画面に並ぶ枠。type は web(サイト)、window(アプリの窓を映す)、
 //            widget(時計やメモなどの部品。種類は src/ui/widgets.js)。
 //            rect が位置と大きさ(src/ui/arrange.js)。
+//   theme  … 明るさ。system(OSに合わせる)、light、dark。
 const MAX_COLUMNS = 4;
+const THEMES = ['system', 'light', 'dark'];
 
 function emptyState() {
   return { version: 1, apps: [], boards: [{ id: 'main', name: 'ホーム', columns: 2, tiles: [] }] };
@@ -82,6 +84,16 @@ class Store {
     const temp = `${this.file}.tmp`;
     fs.writeFileSync(temp, JSON.stringify(this.state, null, 2));
     fs.renameSync(temp, this.file);
+  }
+
+  get theme() {
+    return THEMES.includes(this.state.theme) ? this.state.theme : 'system';
+  }
+
+  setTheme(theme) {
+    if (!THEMES.includes(theme)) return;
+    this.state.theme = theme;
+    this.#save();
   }
 
   get board() {

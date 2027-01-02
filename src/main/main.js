@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('node:path');
-const { app, BrowserWindow, Menu, ipcMain, net, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, net, session, shell } = require('electron');
 const { Store } = require('./store');
 const { toUrl } = require('./url');
 const { pickApp, launchApp, appIcon } = require('./apps');
@@ -49,6 +49,18 @@ async function launch({ name, path: file }) {
   }
 }
 
+// 明るさはこのアプリの中だけに効き、OSや他のアプリの設定は変わらない。
+// 表示中のサイトにも伝わるので、ダーク表示に対応したサイトは一緒に暗くなる。
+function applyTheme() {
+  nativeTheme.themeSource = store.theme;
+  setMenu();
+}
+
+function setTheme(theme) {
+  store.setTheme(theme);
+  applyTheme();
+}
+
 // 画面から呼べる操作。うまくいかなかったときは、画面に出す説明を返す。
 const actions = {
   add(input) {
@@ -71,6 +83,7 @@ const actions = {
   place: (id, { x, y, w, h }, jump) => store.place(id, { x, y, w, h }, jump === true),
   tidy: (columns) => store.tidy(columns),
   undo: () => store.undo(),
+  setTheme,
   remove(id) {
     views.get(id)?.destroy();
     views.delete(id);
@@ -147,6 +160,7 @@ function createWindow() {
     minWidth: 640,
     minHeight: 400,
     title: 'マイブラウザ',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d20' : '#e9ebee', // 開いた瞬間のちらつきを防ぐ
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -175,7 +189,12 @@ function setMenu() {
       ],
     }] : []),
     { role: 'editMenu', label: '編集' },
-    { label: '表示', submenu: [{ role: 'togglefullscreen', label: '全画面表示' }] },
+    { label: '表示', submenu: [
+      { role: 'togglefullscreen', label: '全画面表示' },
+      { type: 'separator' },
+      ...[['system', '明るさ: パソコンの設定に合わせる'], ['light', '明るさ: 明るい'], ['dark', '明るさ: 暗い']].map(([theme, label]) => (
+        { type: 'radio', label, checked: store.theme === theme, click: () => setTheme(theme) })),
+    ] },
     { role: 'windowMenu', label: 'ウインドウ' },
   ]));
 }
@@ -200,7 +219,7 @@ if (!app.requestSingleInstanceLock()) {
     web.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
     allowWindowCapture(session.defaultSession, () => window, pickWindow);
     registerIpc();
-    setMenu();
+    applyTheme();
     createWindow();
   });
 }

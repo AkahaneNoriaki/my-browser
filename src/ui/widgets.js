@@ -105,7 +105,9 @@ const WIDGETS = {
           const date = single ? dateFormat : shortDate;
           write(detail, place.key === 'home' ? date.format(now) : `${day} ${gap}`.trim());
           if (!hands) continue;
-          element.classList.toggle('night', !single && (hour < 6 || hour >= 18));
+          const night = hour < 6 || hour >= 18;
+          element.classList.toggle('night', !single && night);
+          element.classList.toggle('day', !single && !night);
           const angles = [(hour % 12) * 30 + minute / 2, minute * 6 + second / 10, second * 6];
           hands.forEach((hand, i) => hand.setAttribute('transform', `rotate(${angles[i]})`));
         }
