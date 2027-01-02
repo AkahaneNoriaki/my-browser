@@ -49,6 +49,13 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           Expand-Archive dist/${{ matrix.zip }}.zip ${{ runner.temp }}/unzipped
+          Get-ChildItem ${{ runner.temp }}/unzipped/MyBrowser | Select-Object Name, Length | Format-Table
+          foreach ($exe in 'dist/MyBrowser/MyBrowser.exe', '${{ runner.temp }}/unzipped/MyBrowser/MyBrowser.exe') {
+            $p = Start-Process (Resolve-Path $exe) -ArgumentList '--enable-logging=stderr', "--user-data-dir=${{ runner.temp }}/diag" -PassThru -RedirectStandardError err.txt
+            $null = $p.Handle; Start-Sleep 8; "$exe exited=$($p.HasExited) code=$($p.ExitCode)"; Get-Content err.txt | Select-Object -First 30
+            Stop-Process -Name MyBrowser -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+          }
+          $env:DEBUG = 'pw:browser'
           node e2e/app.js ${{ runner.temp }}/unzipped/MyBrowser/MyBrowser.exe
       - name: 展開して操作する(Mac)
         if: runner.os == 'macOS'

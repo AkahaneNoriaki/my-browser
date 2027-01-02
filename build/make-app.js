@@ -26,7 +26,7 @@ async function makeApp() {
     targets: Platform.current().createTarget('dir', Arch[process.arch]),
     config: { directories: { output } },
   });
-  const [folder] = fs.readdirSync(output, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  const [folder] = fs.readdirSync(output, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')); // 「.icon-icns」などの作業用は除く
   const made = path.join(output, folder.name);
   fs.rmSync(app, { recursive: true, force: true });
   fs.renameSync(isMac ? path.join(made, 'MyBrowser.app') : made, app);
@@ -69,5 +69,5 @@ function makeZip() {
   if (process.argv.includes('--zip')) makeZip();
 })().catch((error) => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1); // exitCodeだけだと、electron-builderが成功として終わらせる
 });
