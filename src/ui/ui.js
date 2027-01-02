@@ -317,7 +317,7 @@ function createWidgetTile({ id, widget, data }) {
       title.textContent = `${definition.name}(保存できませんでした)`;
     }
   };
-  const cleanup = definition?.create(body, data, save, $('.tools', element));
+  const cleanup = definition?.create(body, data, save, $('.tools', element), id);
   if (cleanup) cleanups.set(id, cleanup);
 
   // 中身があるときは、うっかり消さないよう、もう一度押してもらう。
@@ -327,12 +327,13 @@ function createWidgetTile({ id, widget, data }) {
   };
   remove.addEventListener('blur', reset);
   remove.addEventListener('click', () => {
-    if (remove.classList.contains('confirm') || !definition?.isEmpty || definition.isEmpty(body)) {
-      run('remove', id);
+    const question = definition?.confirmRemove?.(body);
+    if (remove.classList.contains('confirm') || !question) {
+      run('remove', id, remove.textContent === LOSE);
       return;
     }
     remove.classList.add('confirm');
-    remove.textContent = '中身ごと消す';
+    remove.textContent = question;
     remove.focus();
   });
   bindActions(element, id);

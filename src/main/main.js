@@ -1,11 +1,12 @@
 'use strict';
 
 const path = require('node:path');
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, net, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, ipcMain, nativeTheme, net, session, shell } = require('electron');
 const { Store } = require('./store');
 const { toUrl } = require('./url');
 const { pickApp, launchApp, appIcon } = require('./apps');
 const { allowWindowCapture } = require('./capture');
+const { MemoFiles } = require('./memo-files');
 const { Weather } = require('./weather');
 const { WebTile, PARTITION } = require('./web-tile');
 
@@ -16,6 +17,7 @@ const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write'])
 
 let window = null;
 let store = null;
+let memos = null;
 let finishPick = null; // 窓を選んでいる間だけ入る。選ばれた窓のidを渡すと終わる
 const weather = new Weather(async (url) => {
   const response = await net.fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit' });
@@ -61,6 +63,35 @@ function setTheme(theme) {
   applyTheme();
 }
 
+const TEXT_FILES = [{ name: 'テキスト', extensions: ['txt', 'md'] }];
+
+// メモの保存先についての操作。画面に返すのは、ファイルとそろえた結果(MemoFiles.sync)。
+// ファイルの場所は、本人がOSの画面で選んだものだけを使い、画面側からの指定は受け付けない。
+const memoActions = {
+  sync: () => {},
+  async create(id) {
+    const text = store.tile(id).data.text ?? '';
+    const title = text.trim().split('\n')[0].replace(/[\\/:*?"<>|\p{Cc}]/gu, ' ').trim().slice(0, 30).replace(/^\.+|[. ]+$/g, '');
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      title: 'メモの保存先を選ぶ', buttonLabel: 'ここに保存', defaultPath: `${title || 'メモ'}.txt`, filters: TEXT_FILES,
+    });
+    if (!canceled && filePath) return memos.attach(id, filePath);
+  },
+  async open(id) {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      title: 'メモとして使うファイルを選ぶ', buttonLabel: '使う', properties: ['openFile'], filters: TEXT_FILES,
+    });
+    if (!canceled && filePaths[0]) return memos.attach(id, filePaths[0]);
+  },
+  detach: (id) => memos.detach(id),
+  accept: (id, mark) => memos.accept(id, mark),
+  recreate: (id) => memos.recreate(id),
+  reveal(id) {
+    const file = store.tile(id).file?.path;
+    if (file) shell.showItemInFolder(file);
+  },
+};
+
 // 画面から呼べる操作。うまくいかなかったときは、画面に出す説明を返す。
 const actions = {
   add(input) {
@@ -84,7 +115,11 @@ const actions = {
   tidy: (columns) => store.tidy(columns),
   undo: () => store.undo(),
   setTheme,
-  remove(id) {
+  // lose は、中身が消えてよいと本人が確かめたか。
+  async remove(id, lose) {
+    // 保存先を選んだメモは、最後に書いた分までファイルに残してから外す。
+    const { status } = await memos.sync(id);
+    if (!lose && !['none', 'saved', 'changed'].includes(status)) return 'メモがまだファイルに保存できていないので、外していません。';
     views.get(id)?.destroy();
     views.delete(id);
     store.remove(id);
@@ -138,6 +173,11 @@ function registerIpc() {
   // 1文字ごとに呼ばれるので、画面全体の状態は返さない。
   ipcMain.handle('save-widget', (event, id, data) => {
     if (fromUi(event)) store.setWidgetData(id, { ...data });
+  });
+  ipcMain.handle('memo', async (event, name, id, value) => {
+    if (!fromUi(event) || !Object.hasOwn(memoActions, name) || store.tile(id)?.widget !== 'memo') return { status: 'none' };
+    const problem = await memoActions[name](id, value);
+    return { ...await memos.sync(id), problem: problem || '' };
   });
   ipcMain.handle('weather', (event, name, value) => {
     if (!fromUi(event)) return null;
@@ -212,8 +252,19 @@ if (!app.requestSingleInstanceLock()) {
     if (window.isMinimized()) window.restore();
     window.focus();
   });
+  let flushed = false;
+  app.on('will-quit', (event) => {
+    if (flushed || !memos) return;
+    event.preventDefault();
+    // ディスクが応答しないときも、終了はできるようにする。書けなかった分は、次に開いたときに書く。
+    Promise.race([memos.flush(), new Promise((resolve) => setTimeout(resolve, 3000))]).catch(console.warn).finally(() => {
+      flushed = true;
+      app.quit();
+    });
+  });
   app.whenReady().then(() => {
     store = new Store(path.join(app.getPath('userData'), 'layout.json'));
+    memos = new MemoFiles(store);
     const web = session.fromPartition(PARTITION);
     web.setPermissionRequestHandler((_contents, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
     web.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));

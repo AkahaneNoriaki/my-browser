@@ -16,6 +16,7 @@ const { openMouse } = require('./mouse');
 const root = path.join(__dirname, '..');
 const packaged = process.argv[2] && path.resolve(process.argv[2]);
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'my-browser-e2e-'));
+const memoFile = path.join(folder, 'disk', 'メモ.txt');
 const shots = path.join(root, 'dist', 'screenshots');
 const isMac = process.platform === 'darwin';
 // 登録して開き、窓を映してみるアプリ。Macは窓を選ぶ画面がOSのものなので、映すところは試さない。
@@ -112,10 +113,10 @@ const steps = {
     });
     for (const name of ['時計', 'メモ', '天気']) await addWidget(name);
     assert.match(await ui.locator('.clock').innerText(), /\d+年\d+月\d+日/);
-    const clock = ui.locator('.tile', { has: ui.locator('.clock') });
-    await ui.locator('.tools button').click();
+    const clock = ui.locator('.tile', { has: ui.locator('.clock, .clock-settings') });
+    await clock.locator('.tools button').click();
     for (const name of ['ニューヨーク', 'ロンドン']) await ui.locator('.clock-choices button', { hasText: name }).click();
-    await ui.locator('.tools button').click();
+    await clock.locator('.tools button').click();
     assert.match(await clock.locator('.clock').innerText(), /ニューヨーク\s+\d+:\d\d .*時間/);
     const angle = () => clock.locator('.second-hand').first().getAttribute('transform');
     const first = await angle();
@@ -186,6 +187,46 @@ const steps = {
     await shot('4-dark');
   },
 
+  async メモを選んだファイルに保存できる() {
+    const memo = ui.locator('.memo');
+    const note = ui.locator('.memo-note');
+    const press = (text) => note.locator('button', { hasText: text }).click();
+    const inFile = (text) => until(() => fs.existsSync(memoFile) && fs.readFileSync(memoFile, 'utf8') === text, `ファイルの中身が「${text}」になる`);
+    fs.mkdirSync(path.dirname(memoFile));
+    await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, memoFile);
+    await ui.locator('.memo-place').click();
+    await press('新しいファイルに保存する');
+    await inFile('買い物\n牛乳');
+    await memo.click();
+    await ui.keyboard.press('ControlOrMeta+End');
+    await ui.keyboard.insertText('\n卵');
+    await inFile('買い物\n牛乳\n卵');
+
+    fs.writeFileSync(memoFile, '買い物\nパン'); // ほかのアプリで書き換えた
+    await ui.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await until(async () => await memo.inputValue() === '買い物\nパン', 'ファイルの内容を取り込む');
+
+    const away = `${path.dirname(memoFile)}-away`; // ディスクが外れた
+    fs.renameSync(path.dirname(memoFile), away);
+    await ui.keyboard.press('ControlOrMeta+End');
+    await ui.keyboard.insertText('と米');
+    await note.getByText('保存先のフォルダが見つかりません').waitFor();
+    fs.writeFileSync(path.join(away, path.basename(memoFile)), '別の場所で書いた');
+    fs.renameSync(away, path.dirname(memoFile));
+    await press('今すぐ試す');
+    await note.getByText('書き換えられています').waitFor();
+    await shot('5-memo-conflict');
+    assert.equal(fs.readFileSync(memoFile, 'utf8'), '別の場所で書いた');
+    await press('両方をつなげて残す');
+    await until(async () => !await note.isVisible(), '知らせが消える');
+    await inFile(await memo.inputValue());
+    assert.match(await memo.inputValue(), /別の場所で書いた[^]*買い物\nパンと米/);
+    const remove = ui.locator('.tile', { has: memo }).locator('.remove');
+    await remove.click();
+    assert.equal(await remove.textContent(), '外す(ファイルは残る)');
+    await memo.click();
+  },
+
   async アプリを登録して開ける() {
     if (!SAMPLE) return;
     await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, SAMPLE.file);
@@ -214,17 +255,19 @@ const steps = {
       return new Set(new Uint32Array(context.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size;
     });
     assert(colors > 3, `映像の色が${colors}種類しかない`);
-    await shot('5-mirror');
+    await shot('6-mirror');
     await tile.locator('[data-action=remove]').click();
   },
 
   async 閉じて開き直しても残る() {
     const before = await rects();
-    await close();
+    await ui.locator('.memo').fill('最後に書いた');
+    await close(); // 書いた直後に閉じても、ファイルまで保存される
+    assert.equal(fs.readFileSync(memoFile, 'utf8'), '最後に書いた');
     await open();
     await until(async () => (await rects()).length === before.length, '枠が戻る');
     assert.deepEqual(await rects(), before);
-    assert.equal(await ui.locator('.memo').inputValue(), '買い物\n牛乳');
+    assert.equal(await ui.locator('.memo').inputValue(), '最後に書いた');
     assert.match(await ui.locator('.weather').innerText(), /飯田|予報/);
     assert.equal(await ui.locator('.face').count(), 3);
     assert.equal(await ui.textContent('#theme'), '☀ 明るくする');

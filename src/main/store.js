@@ -11,7 +11,7 @@ const Arrange = require('../ui/arrange');
 //   apps   … 起動ボタンに登録したアプリ。
 //   tiles  … 画面に並ぶ枠。type は web(サイト)、window(アプリの窓を映す)、
 //            widget(時計やメモなどの部品。種類は src/ui/widgets.js)。
-//            rect が位置と大きさ(src/ui/arrange.js)。
+//            rect が位置と大きさ(src/ui/arrange.js)。file はメモの保存先(memo-files.js)。
 //   theme  … 明るさ。system(OSに合わせる)、light、dark。
 const MAX_COLUMNS = 4;
 const THEMES = ['system', 'light', 'dark'];
@@ -57,6 +57,7 @@ class Store {
     for (const tile of this.state.boards.flatMap((b) => b.tiles)) {
       delete tile.wide;
       delete tile.tall;
+      if (!isText(tile.file?.path) || !(tile.file.seen === null || isText(tile.file.seen))) delete tile.file;
     }
   }
 
@@ -136,6 +137,15 @@ class Store {
     const tile = this.tile(id);
     if (tile?.type !== 'widget') return;
     tile.data = data;
+    this.#save();
+  }
+
+  setMemoFile(id, file) {
+    const tile = this.tile(id);
+    if (tile?.widget !== 'memo') return;
+    if (file && tile.file?.path === file.path && tile.file.seen === file.seen) return;
+    if (file) tile.file = file;
+    else delete tile.file;
     this.#save();
   }
 

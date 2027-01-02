@@ -1,11 +1,14 @@
 'use strict';
 
+const LOSE = '中身ごと消す'; // この言葉で確かめたときだけ、残らない中身があっても外す
+
 // マイブラウザ自体が持つ小さな部品。足すときは、ここに1つ書き加える。
 //   name    … 追加ボタンと枠に出す名前
 //   create  … 枠の中身を作る。data は前回保存した内容、save(data) で保存する
 //             tools は枠の上の帯で、ボタンを足せる
 //             不要になったときの後片付けがあれば、その関数を返す
-//   isEmpty … 消えて困る中身がないか(省略すると、確認なしで外せる)
+//             id は枠の番号
+//   confirmRemove … 外す前に確かめたいとき、ボタンに出す言葉を返す(省略か空なら、確認なしで外せる)
 const WIDGETS = {
   clock: {
     name: '時計',
@@ -175,17 +178,121 @@ const WIDGETS = {
 
   memo: {
     name: 'メモ',
-    create(body, data, save) {
+    create(body, data, save, tools, id) {
       const input = document.createElement('textarea');
       input.className = 'memo';
       input.placeholder = 'ここに書くと、自動で保存されます。';
       input.setAttribute('aria-label', 'メモ');
       input.spellcheck = false;
       input.value = data.text ?? '';
-      input.addEventListener('input', () => save({ text: input.value }));
-      body.append(input);
+      const note = document.createElement('div');
+      note.className = 'memo-note';
+      note.setAttribute('role', 'status');
+      const box = document.createElement('div');
+      box.className = 'memo-box';
+      box.append(note, input);
+      body.append(box);
+
+      const button = (text, onClick, main) => {
+        const element = document.createElement('button');
+        element.type = 'button';
+        element.textContent = text;
+        if (main) element.className = 'primary';
+        element.addEventListener('click', onClick);
+        return element;
+      };
+      let state = { status: 'none' };
+      let isOpen = false; // 保存先の画面を開いているか
+      const place = button('保存先', () => { isOpen = !isOpen; show(); });
+      place.className = 'memo-place';
+      tools.append(place);
+
+      const replace = async (text) => {
+        const position = input.selectionStart;
+        input.value = text;
+        if (document.activeElement === input) input.setSelectionRange(position, position);
+        await save({ text });
+      };
+      const ask = async (name, value) => {
+        const before = input.value;
+        let next = await window.browser.memo(name, id, value);
+        // ファイルだけが新しいときは取り込む。待っている間に書き足されていたら、次に「両方に違う内容がある」となる。
+        if (next.status === 'changed') {
+          if (input.value === before) await replace(next.disk);
+          next = { ...await window.browser.memo('sync', id), problem: next.problem };
+        }
+        state = next;
+        show();
+      };
+      const sync = () => ask('sync').catch(console.warn);
+      const act = (name) => () => {
+        isOpen = false;
+        ask(name).catch(console.warn);
+      };
+
+      let shown = '';
+      function show() {
+        const { status, name, path, mark, detail, problem, first } = state;
+        input.dataset.status = status;
+        place.textContent = status === 'none' ? '保存先' : `${{ saved: '', conflict: '⚠ ', offline: '⚠ ', missing: '⚠ ', error: '⚠ ' }[status] ?? ''}${name}`;
+        place.title = path ? `保存先: ${path}` : 'メモを、選んだ場所のテキストファイルに保存する';
+        const key = JSON.stringify([status, path, mark, detail, problem, isOpen]);
+        if (key === shown) return; // 変わらないときは作り直さず、キー操作の位置を保つ
+        shown = key;
+
+        const move = button('別の場所に保存する', act('create'));
+        const stop = button('ファイルへの保存をやめる', act('detach'));
+        const use = (text) => async () => {
+          const both = `${state.disk.trimEnd()}\n\n――― マイブラウザのメモ ―――\n${input.value}`;
+          if (text === 'file') await replace(state.disk);
+          if (text === 'both') await replace(both);
+          await ask(text === 'file' ? 'sync' : 'accept', state.mark);
+        };
+        const kept = '書いた内容は、マイブラウザの中に残してあります。';
+        const views = {
+          conflict: () => [
+            `${first ? `「${name}」には、すでに内容があります。` : `「${name}」が、ほかのアプリなどで書き換えられています。`}どちらも消さないように、ファイルへの保存を止めています。`,
+            [button('両方をつなげて残す', use('both'), true), button('ファイルの内容にする', use('file')), button('このメモの内容にする', use('memo')), move, stop],
+          ],
+          offline: () => [`保存先のフォルダが見つかりません。外付けのディスクなら、つなぐと自動で保存を再開します。${kept}`, [button('今すぐ試す', sync), move, stop]],
+          missing: () => [`「${name}」が見つかりません。移動か削除をされたようです。${kept}`, [button('同じ場所に作り直す', act('recreate'), true), move, stop]],
+          error: () => [`「${name}」に保存できません。${detail}${kept}`, [button('今すぐ試す', sync), move, stop]],
+          saved: () => isOpen && [`書くたびに、このファイルに保存しています。\n${path}`, [button('フォルダで見る', act('reveal')), move, button('今あるファイルを使う', act('open')), stop, button('閉じる', () => { isOpen = false; show(); })]],
+          none: () => isOpen && ['今は、マイブラウザの中にだけ保存しています。テキストファイルを選ぶと、書くたびにそこにも保存します。', [button('新しいファイルに保存する', act('create'), true), button('今あるファイルを使う', act('open')), button('閉じる', () => { isOpen = false; show(); })]],
+        };
+        const view = views[status]?.();
+        note.hidden = !view && !problem;
+        note.classList.toggle('warning', Boolean(problem) || !['none', 'saved'].includes(status));
+        const text = document.createElement('p');
+        text.textContent = [problem, view && view[0]].filter(Boolean).join('\n');
+        const row = document.createElement('div');
+        row.append(...(view ? view[1] : [button('閉じる', () => { state.problem = ''; show(); })]));
+        note.replaceChildren(text, row);
+      }
+
+      show();
+      sync();
+      let typing;
+      input.addEventListener('input', () => {
+        save({ text: input.value });
+        clearTimeout(typing);
+        if (state.status !== 'none') typing = setTimeout(sync, 500);
+      });
+      // ほかのアプリでの書き換えや、ディスクのつなぎ直しに気づくため、ときどき確かめる。
+      const check = () => state.status !== 'none' && sync();
+      const timer = setInterval(() => document.hasFocus() && check(), 5000);
+      window.addEventListener('focus', check);
+      return () => {
+        clearTimeout(typing);
+        clearInterval(timer);
+        window.removeEventListener('focus', check);
+      };
     },
-    isEmpty: (body) => body.querySelector('textarea').value.trim() === '',
+    confirmRemove(body) {
+      const input = body.querySelector('textarea');
+      if (input.value.trim() === '') return '';
+      return input.dataset.status === 'saved' ? '外す(ファイルは残る)' : LOSE;
+    },
   },
 
   weather: {
