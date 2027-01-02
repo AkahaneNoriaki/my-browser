@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name }}-${{ github.ref }} # 公開の実行が、直前の確認を中止して❌にしないように分ける
   cancel-in-progress: true
 
 jobs:
