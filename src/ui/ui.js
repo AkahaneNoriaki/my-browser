@@ -317,7 +317,7 @@ function createWidgetTile({ id, widget, data }) {
       title.textContent = `${definition.name}(保存できませんでした)`;
     }
   };
-  const cleanup = definition?.create(body, data, save);
+  const cleanup = definition?.create(body, data, save, $('.tools', element));
   if (cleanup) cleanups.set(id, cleanup);
 
   // 中身があるときは、うっかり消さないよう、もう一度押してもらう。

@@ -80,9 +80,30 @@ input, select, button { font: inherit; color: inherit; background: var(--panel);
 .hint { position: absolute; bottom: 12px; left: 50%; translate: -50%; padding: 5px 12px; border-radius: 6px; background: var(--text); color: var(--panel); white-space: nowrap; opacity: 0; pointer-events: none; }
 .body video:hover + .hint { opacity: .9; }
 .widget .body { container-type: size; }
-.clock { display: flex; flex-direction: column; align-items: center; line-height: 1.2; white-space: nowrap; }
-.clock time { font-size: min(24cqw, 46cqh); font-weight: 600; font-variant-numeric: tabular-nums; }
-.clock span { font-size: min(7cqw, 15cqh); color: var(--muted); }
+.tools { display: flex; }
+.tools button { color: var(--muted); }
+.clock { display: grid; gap: .2em 0; justify-content: center; line-height: 1.2; white-space: nowrap; }
+.clock-item { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 0 .25em; }
+.clock-item > time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.clock-item > span { font-size: .32em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.clock-item > b { font-size: .34em; font-weight: 600; }
+.analog .clock-item > span, .analog .clock-item > b { font-size: .38em; }
+.face { width: 3.2em; height: 3.2em; margin: .05em 0; }
+.face line { stroke: var(--text); stroke-linecap: round; }
+.face .plate { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+.face .tick { stroke-width: .8; opacity: .5; }
+.face .tick.hour { stroke-width: 2; opacity: 1; }
+.face .hour-hand { stroke-width: 4.5; }
+.face .minute-hand { stroke-width: 3; }
+.face .second-hand { stroke: light-dark(#d93025, #ff8a80); stroke-width: 1.2; }
+.face .pin { fill: light-dark(#d93025, #ff8a80); }
+/* 夜の都市は、文字盤を暗くする。 */
+.night .face { --panel: #2b3442; --text: #e8ecf2; --line: #2b3442; }
+.night .face .second-hand { stroke: #ff8a80; }
+.clock-settings { width: 100%; height: 100%; overflow: auto; padding: 8px 12px; }
+.clock-choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.clock-choices [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #10151c); }
+.clock-choices :disabled { opacity: .45; }
 .memo { width: 100%; height: 100%; resize: none; border: 0; border-radius: 0; padding: 10px 12px; background: var(--panel); color: inherit; font: inherit; font-size: 14px; line-height: 1.6; }
 .widget .confirm { color: light-dark(#c62828, #ff8a80); }
 .weather { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; overflow: auto; }

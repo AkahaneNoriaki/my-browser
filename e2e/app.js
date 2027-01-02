@@ -110,7 +110,15 @@ const steps = {
       net.fetch = async (url) => ({ ok: true, json: async () => (url.includes('const') ? places : forecast) });
     });
     for (const name of ['時計', 'メモ', '天気']) await addWidget(name);
-    assert.match(await ui.locator('.clock').innerText(), /\d+:\d\d\s+\d+年\d+月\d+日/);
+    assert.match(await ui.locator('.clock').innerText(), /\d+年\d+月\d+日/);
+    const clock = ui.locator('.tile', { has: ui.locator('.clock') });
+    await ui.locator('.tools button').click();
+    for (const name of ['ニューヨーク', 'ロンドン']) await ui.locator('.clock-choices button', { hasText: name }).click();
+    await ui.locator('.tools button').click();
+    assert.match(await clock.locator('.clock').innerText(), /ニューヨーク\s+\d+:\d\d .*時間/);
+    const angle = () => clock.locator('.second-hand').first().getAttribute('transform');
+    const first = await angle();
+    await until(async () => await angle() !== first, '秒針が進む');
     await ui.locator('.memo').click();
     await ui.keyboard.insertText('買い物\n牛乳');
     await ui.locator('.weather-list button', { hasText: '長野県' }).click();
@@ -204,6 +212,7 @@ const steps = {
     assert.deepEqual(await rects(), before);
     assert.equal(await ui.locator('.memo').inputValue(), '買い物\n牛乳');
     assert.match(await ui.locator('.weather').innerText(), /飯田|予報/);
+    assert.equal(await ui.locator('.face').count(), 3);
     await page('/a');
     await page('/b');
     await close();
