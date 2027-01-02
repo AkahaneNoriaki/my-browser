@@ -43,7 +43,8 @@ async function open() {
   app = await _electron.launch({
     executablePath: packaged ?? require('electron'),
     colorScheme: null, // 省略すると、明るい表示に固定されてしまう
-    args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), `--user-data-dir=${path.join(folder, 'data')}`, ...(packaged ? [] : [root])],
+    chromiumSandbox: process.getuid?.() !== 0, // サイトを隔離する仕組み。管理者(root)で動かすときだけは使えない
+    args: [`--user-data-dir=${path.join(folder, 'data')}`, ...(packaged ? [] : [root])],
   });
   running = app.process();
   ui = await until(() => app.windows().find((page) => page.url().endsWith('index.html')), '画面が開く');
@@ -59,7 +60,8 @@ async function open() {
 async function close() {
   const exited = new Promise((resolve) => running.once('exit', resolve));
   app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()).catch(() => {});
-  await exited; // 窓を閉じたら、アプリも終わる
+  const ended = await Promise.race([exited.then(() => true), sleep(10000, false)]);
+  assert(ended, '窓を閉じたのに、アプリが終わらない');
 }
 
 const sites = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children
@@ -96,6 +98,13 @@ const steps = {
     const views = await sites();
     assert.equal(views.length, 2);
     assert(views.every((view) => view.visible && view.bounds.width > 200 && view.bounds.height > 200));
+  },
+
+  async 閉じると終わり開き直せる() {
+    await close();
+    await open();
+    await page('/a');
+    await page('/b');
   },
 
   async 部品を置ける() {

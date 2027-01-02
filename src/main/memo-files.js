@@ -117,6 +117,10 @@ class MemoFiles {
     if (tile?.file) this.#store.setMemoFile(id, { ...tile.file, seen: null });
   }
 
+  get hasFiles() {
+    return this.#store.board.tiles.some((t) => t.file);
+  }
+
   // 終了する前に、まだファイルに書いていない分を書く。
   async flush() {
     await Promise.all(this.#store.board.tiles.filter((t) => t.file).map((t) => this.sync(t.id)));

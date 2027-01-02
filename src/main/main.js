@@ -254,12 +254,12 @@ if (!app.requestSingleInstanceLock()) {
   });
   let flushed = false;
   app.on('will-quit', (event) => {
-    if (flushed || !memos) return;
+    if (flushed || !memos?.hasFiles) return;
     event.preventDefault();
     // ディスクが応答しないときも、終了はできるようにする。書けなかった分は、次に開いたときに書く。
     Promise.race([memos.flush(), new Promise((resolve) => setTimeout(resolve, 3000))]).catch(console.warn).finally(() => {
       flushed = true;
-      app.quit();
+      setImmediate(() => app.quit()); // このイベントの中で呼ぶと無視され、終了できなくなる
     });
   });
   app.whenReady().then(() => {

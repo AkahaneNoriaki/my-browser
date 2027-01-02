@@ -1,18 +1,25 @@
-name: 動作確認
+name: 動作確認と公開
 
-# コードが変わったときに、Windows、Mac、Linuxで、テスト、アプリの作成、実際の操作までを確かめる。
-# できあがったアプリは、GitHubの「Actions」の各回のページから7日間ダウンロードできる。
+# コードが変わったときに、Windows、Mac、Linuxで、テスト、ZIPの作成、展開したアプリの操作までを確かめる。
+# 新しい版を公開するときは、package.json の version を上げて main に載せてから、
+# 「Actions」の「Run workflow」で「公開する」を選ぶ。すべて合格したZIPだけが、Releasesに載る。
 on:
   push:
     branches: [main]
     paths: ['src/**', 'test/**', 'e2e/**', 'build/**', 'package*.json', '.github/workflows/check.yml']
+  pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 公開する(Releasesに載せる)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: check
+  group: check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,9 +27,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          - { os: windows-latest, zip: MyBrowser-Windows }
+          - { os: macos-latest, zip: MyBrowser-Mac-AppleSilicon }
+          - { os: macos-15-intel, zip: MyBrowser-Mac-Intel }
+          - { os: ubuntu-latest, zip: MyBrowser-Linux }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -31,29 +42,36 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run zip
 
-      - name: アプリを作る(Windows)
+      # 配るZIPそのものを、別の場所に展開して開く。
+      - name: 展開して操作する(Windows)
         if: runner.os == 'Windows'
-        run: npm run app:win
-      - name: アプリを作る(Linux)
-        if: runner.os == 'Linux'
-        run: npm run app:linux
-      - name: アプリを作る(Mac)
+        run: |
+          Expand-Archive dist/${{ matrix.zip }}.zip ${{ runner.temp }}/unzipped
+          node e2e/app.js ${{ runner.temp }}/unzipped/MyBrowser/MyBrowser.exe
+      - name: 展開して操作する(Mac)
         if: runner.os == 'macOS'
-        run: npm run app:mac
-
-      - name: できあがったアプリを開いて操作する(Windows)
-        if: runner.os == 'Windows'
-        run: node e2e/app.js dist/win-unpacked/MyBrowser.exe
-      - name: できあがったアプリを開いて操作する(Linux)
+        run: |
+          ditto -x -k dist/${{ matrix.zip }}.zip "$RUNNER_TEMP/unzipped"
+          cd "$RUNNER_TEMP/unzipped/MyBrowser"
+          codesign --verify --deep --strict マイブラウザ.app
+          lipo -archs マイブラウザ.app/Contents/MacOS/MyBrowser
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' マイブラウザ.app/Contents/Info.plist
+          node "$GITHUB_WORKSPACE/e2e/app.js" マイブラウザ.app/Contents/MacOS/MyBrowser
+      - name: 展開して操作する(Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb openbox xdotool x11-apps fonts-noto-cjk > /dev/null
-          xvfb-run -a -s '-screen 0 1440x940x24' sh -c 'openbox & sleep 1; node e2e/app.js dist/linux-unpacked/my-browser'
-      - name: できあがったアプリを開いて操作する(Mac)
-        if: runner.os == 'macOS'
-        run: node e2e/app.js dist/マイブラウザ.app/Contents/MacOS/MyBrowser
+          unzip -q dist/${{ matrix.zip }}.zip -d "$RUNNER_TEMP/unzipped"
+          cd "$RUNNER_TEMP/unzipped/MyBrowser"
+          echo '--- 準備をしないで開いたとき'
+          timeout 15 xvfb-run -a ./my-browser 2>&1 | head -5 || true
+          echo '--- READMEの準備をしてから開いたとき'
+          sudo chown root:root chrome-sandbox
+          sudo chmod 4755 chrome-sandbox
+          xvfb-run -a -s '-screen 0 1440x940x24' sh -c 'openbox & sleep 1; node "$GITHUB_WORKSPACE/e2e/app.js" ./my-browser'
 
       - name: 画面の写真を保存する
         if: always() && runner.os != 'macOS'
@@ -63,13 +81,32 @@ jobs:
           path: dist/screenshots
           retention-days: 7
           if-no-files-found: ignore
-      - name: アプリを保存する
-        if: runner.os != 'macOS'
+      - name: ZIPを保存する
         uses: actions/upload-artifact@v7
         with:
-          name: MyBrowser-${{ runner.os }}
-          path: |
-            dist/*.zip
-            dist/*.AppImage
-          compression-level: 0
+          name: ${{ matrix.zip }}
+          path: dist/${{ matrix.zip }}.zip
+          archive: false
           retention-days: 7
+
+  release:
+    if: inputs.release && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MyBrowser-*
+          path: zips
+          merge-multiple: true
+          skip-decompress: true # ZIPのまま受け取る
+      - run: |
+          version="v$(node -p 'require("./package.json").version')"
+          ls -l zips
+          (cd zips && sha256sum *.zip | tee SHA256SUMS.txt)
+          gh release create "$version" zips/* --target "$GITHUB_SHA" --title "マイブラウザ $version" --notes-file build/release-notes.md
