@@ -37,29 +37,33 @@ async function makeApp() {
 function makeZip() {
   const zip = path.join(dist, ZIP_NAMES[`${process.platform}-${process.arch}`]);
   const stage = path.join(dist, 'zip');
-  const folder = path.join(stage, 'MyBrowser');
   fs.rmSync(stage, { recursive: true, force: true });
   fs.rmSync(zip, { force: true });
-  fs.mkdirSync(stage, { recursive: true });
+  let folder = app;
   if (isMac) {
-    fs.mkdirSync(folder);
+    folder = path.join(stage, 'MyBrowser');
+    fs.mkdirSync(folder, { recursive: true });
     execFileSync('ditto', [app, path.join(folder, path.basename(app))]); // 署名とリンクを保って写す
     // Windows版とLinux版には、はじめから入っている。
     const electron = path.join(root, 'node_modules', 'electron', 'dist');
     fs.copyFileSync(path.join(electron, 'LICENSE'), path.join(folder, 'LICENSE.electron.txt'));
     fs.copyFileSync(path.join(electron, 'LICENSES.chromium.html'), path.join(folder, 'LICENSES.chromium.html'));
-  } else {
-    fs.cpSync(app, folder, { recursive: true });
   }
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(folder, 'LICENSE.txt'));
-  const [command, args] = {
-    darwin: ['ditto', ['-c', '-k', '--keepParent', 'MyBrowser', zip]],
-    win32: ['C:\\Windows\\System32\\tar.exe', ['-a', '-c', '-f', zip, 'MyBrowser']],
-    linux: ['zip', ['-q', '-r', '-y', zip, 'MyBrowser']],
+  const tar = 'C:\\Windows\\System32\\tar.exe';
+  const [make, list] = {
+    darwin: [['ditto', '-c', '-k', '--keepParent', 'MyBrowser', zip], ['tar', '-tf', zip]],
+    win32: [[tar, '-a', '-c', '-f', zip, 'MyBrowser'], [tar, '-tf', zip]],
+    linux: [['zip', '-q', '-r', '-y', zip, 'MyBrowser'], ['unzip', '-Z1', zip]],
   }[process.platform];
-  execFileSync(command, args, { cwd: stage, stdio: 'inherit' });
+  execFileSync(make[0], make.slice(1), { cwd: path.dirname(folder), stdio: 'inherit' });
+
+  // 一部のファイルが抜けたZIPを配らないように、数を比べる。
+  const expected = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()).length;
+  const actual = execFileSync(list[0], list.slice(1), { encoding: 'utf8' }).split(/\r?\n/).filter((name) => name && !name.endsWith('/')).length;
+  if (actual !== expected) throw new Error(`ZIPの中身が足りません(${expected}個のはずが${actual}個)`);
   fs.rmSync(stage, { recursive: true, force: true });
-  console.log(`できました: ${zip}`);
+  console.log(`できました: ${zip}(${actual}個のファイル、${Math.round(fs.statSync(zip).size / 1e6)}MB)`);
 }
 
 (async () => {
